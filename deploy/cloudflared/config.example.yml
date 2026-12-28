@@ -1,0 +1,17 @@
+# Named Cloudflare Tunnel — copy to deploy/cloudflared/config.yml and place
+# credentials.json from `cloudflared tunnel create <name>`.
+#
+# In docker-compose.selfhost.yml (profile tunnel), switch cloudflared to:
+#   command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+# and mount this file + credentials.json.
+#
+# tunnel: <uuid-from-cloudflared-tunnel-create>
+# credentials-file: /etc/cloudflared/credentials.json
+
+tunnel: REPLACE_WITH_TUNNEL_UUID
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  - hostname: automata.ejemplo.com
+    service: http://web:3000
+  - service: http_status:404

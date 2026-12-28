@@ -1,0 +1,209 @@
+# Self-hosted stack for eleven-it/automata-mcp: images built from this
+# repository (and public WhatsApp server source), no ju-li / getautomata.app
+# container registries.
+#
+#   cp .env.selfhost.example .env
+#   # Generate secrets (see .env.selfhost.example), set NUXT_PUBLIC_APP_URL,
+#   # TELEGRAM_*, optional CLOUDFLARE_TUNNEL_TOKEN or use profile tunnel with a
+#   # named tunnel config under deploy/cloudflared/.
+#
+#   docker compose -f docker-compose.selfhost.yml build
+#   docker compose -f docker-compose.selfhost.yml up -d
+#   docker compose -f docker-compose.selfhost.yml --profile whatsapp --profile telegram up -d
+#   docker compose -f docker-compose.selfhost.yml --profile tunnel up -d   # optional
+#
+# Back up volumes postgres_data, redis_data, evolution_instances, and the
+# encryption keys in .env — see docs/SELFHOST-ES.md.
+
+name: automata-selfhost
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:-automata}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-automata}
+
+services:
+  postgres:
+    image: postgres:16.15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-automata}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-automata}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    image: automata-mcp-web:local
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:3000/api/hosted").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 120s
+    environment:
+      NUXT_DATABASE_URL: *database-url
+      NUXT_PUBLIC_APP_URL: ${NUXT_PUBLIC_APP_URL:?set NUXT_PUBLIC_APP_URL in .env}
+      NUXT_WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET in .env}
+
+      NUXT_SIGNUP: ${SIGNUP:-invite-only}
+      NUXT_SIGNUP_CODE: ${SIGNUP_CODE:-}
+      NUXT_EMAIL_VERIFICATION: ${EMAIL_VERIFICATION:-auto}
+      NUXT_OAUTH: ${OAUTH:-}
+      NUXT_ALLOW_PRIVATE_TARGETS: ${ALLOW_PRIVATE_TARGETS:-false}
+
+      NUXT_SELF_HOST_UPDATES_URL: ${SELF_HOST_UPDATES_URL:-off}
+
+      NUXT_EVOLUTION_URL: http://evolution:8080
+      NUXT_EVOLUTION_ADMIN_KEY: ${EVOLUTION_API_KEY:?set EVOLUTION_API_KEY in .env}
+      NUXT_EVOLUTION_DATABASE_URL: *database-url
+      NUXT_WEBHOOK_URL: http://web:3000/api/webhook/evolution
+
+      NUXT_TELEGRAM_URL: http://telegram-bridge:8095
+      NUXT_TELEGRAM_ADMIN_KEY: ${TELEGRAM_BRIDGE_ADMIN_KEY:-}
+      NUXT_TELEGRAM_DATABASE_URL: *database-url
+      NUXT_TELEGRAM_WEBHOOK_URL: http://web:3000/api/webhook/telegram
+
+      NUXT_WHATSAPP_SEND_PER_MINUTE: ${WHATSAPP_SEND_PER_MINUTE:-20}
+
+      NUXT_SMTP_HOST: ${SMTP_HOST:-}
+      NUXT_SMTP_PORT: ${SMTP_PORT:-587}
+      NUXT_SMTP_USERNAME: ${SMTP_USERNAME:-}
+      NUXT_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      NUXT_SMTP_TLS: ${SMTP_TLS:-false}
+      NUXT_MAIL_FROM: ${MAIL_FROM:-}
+      NUXT_MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Automata MCP}
+      NUXT_OPS_ALERT_EMAIL: ${OPS_ALERT_EMAIL:-}
+      NUXT_PUBLIC_STATUS_NOTE: ${STATUS_NOTE:-}
+
+      NUXT_MCP_RATE_TOKEN_PER_MINUTE: ${MCP_RATE_TOKEN_PER_MINUTE:-120}
+      NUXT_MCP_RATE_ORG_PER_MINUTE: ${MCP_RATE_ORG_PER_MINUTE:-600}
+      NUXT_MCP_RATE_EXPENSIVE_PER_MINUTE: ${MCP_RATE_EXPENSIVE_PER_MINUTE:-30}
+
+      NUXT_MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-}
+      NUXT_MEDIA_INLINE_MAX_BYTES: ${MEDIA_INLINE_MAX_BYTES:-}
+      NUXT_MEDIA_URL_SECRET: ${MEDIA_URL_SECRET:-}
+      NUXT_ENCRYPTION_MASTER_KEY: ${ENCRYPTION_MASTER_KEY:-}
+      NUXT_ENCRYPTION_PREVIOUS_KEYS: ${ENCRYPTION_PREVIOUS_KEYS:-}
+      NUXT_REDIS_URL: ${REDIS_URL:-}
+
+  redis:
+    image: redis:8.2.9-alpine
+    profiles: [whatsapp]
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  evolution:
+    build:
+      context: .
+      dockerfile: docker/whatsapp-server/Dockerfile
+      args:
+        WHATSAPP_SERVER_REF: ${WHATSAPP_SERVER_REF:-v3.6.15}
+    image: automata-whatsapp-server:local
+    profiles: [whatsapp]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:8080/").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 20s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: 8080
+      SERVER_URL: http://evolution:8080
+      TELEMETRY_ENABLED: 'false'
+      LOG_LEVEL: ERROR,WARN,INFO,LOG
+      LANGUAGE: en
+      DEL_INSTANCE: 'false'
+      QRCODE_LIMIT: 30
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?set EVOLUTION_API_KEY in .env}
+      AUTHENTICATION_EXPOSE_IN_FETCH_INSTANCES: 'true'
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://${POSTGRES_USER:-automata}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-automata}?schema=public
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_exchange
+      DATABASE_SAVE_DATA_INSTANCE: 'true'
+      DATABASE_SAVE_DATA_NEW_MESSAGE: 'true'
+      DATABASE_SAVE_MESSAGE_UPDATE: 'true'
+      DATABASE_SAVE_DATA_CONTACTS: 'true'
+      DATABASE_SAVE_DATA_CHATS: 'true'
+      DATABASE_SAVE_DATA_HISTORIC: 'true'
+      DATABASE_SAVE_IS_ON_WHATSAPP: 'true'
+      DATABASE_SAVE_IS_ON_WHATSAPP_DAYS: '7'
+      CACHE_REDIS_ENABLED: 'true'
+      CACHE_REDIS_URI: redis://redis:6379/6
+      CACHE_REDIS_PREFIX_KEY: evolution
+      CACHE_REDIS_SAVE_INSTANCES: 'false'
+      CACHE_LOCAL_ENABLED: 'false'
+      WEBHOOK_GLOBAL_ENABLED: 'false'
+    volumes:
+      - evolution_instances:/evolution/instances
+
+  telegram-bridge:
+    build:
+      context: .
+      dockerfile: apps/telegram-bridge/Dockerfile
+    image: automata-mcp-telegram-bridge:local
+    profiles: [telegram]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:8095/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+    environment:
+      TELEGRAM_BRIDGE_PORT: 8095
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+      TELEGRAM_BRIDGE_ADMIN_KEY: ${TELEGRAM_BRIDGE_ADMIN_KEY:-}
+      TELEGRAM_SESSION_ENCRYPTION_KEY: ${TELEGRAM_SESSION_ENCRYPTION_KEY:-}
+      TELEGRAM_BRIDGE_DATABASE_URL: *database-url
+
+  cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: [tunnel]
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      # Remotely-managed tunnel from Zero Trust → Networks → Tunnels → Install connector
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env (Cloudflare tunnel token)}
+    command: tunnel --no-autoupdate run
+    # Named tunnel with local config (optional): comment TUNNEL_TOKEN above and use:
+    # command: tunnel --no-autoupdate --config /etc/cloudflared/config.yml run
+    # volumes:
+    #   - ./deploy/cloudflared/config.yml:/etc/cloudflared/config.yml:ro
+    #   - ./deploy/cloudflared/credentials.json:/etc/cloudflared/credentials.json:ro
+
+volumes:
+  postgres_data:
+  redis_data:
+  evolution_instances:

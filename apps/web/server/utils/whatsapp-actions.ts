@@ -23,6 +23,8 @@ export async function postEvolutionSend(
   timeout = 90_000,
 ): Promise<Record<string, unknown>> {
   const { instance } = useMcpAuth()
+  const sendWait = await whatsappSendBudgetWaitMs(instance.id)
+  if (sendWait) refuseWhatsappSendRateLimited(sendWait)
   let result: Record<string, unknown>
   try {
     result = await useEvolutionClient()<Record<string, unknown>>(`${route}/${encodeURIComponent(instance.name)}`, {

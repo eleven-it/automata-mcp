@@ -38,6 +38,7 @@
     "test:lid-links": "node --test apps/web/test/lid-links.test.mjs",
     "test:pairing-number": "node --test apps/web/test/pairing-number.test.mjs",
     "test:whatsapp-logout": "node --test apps/web/test/whatsapp-logout.test.mjs",
+    "test:whatsapp-send-rate": "node --test apps/web/test/whatsapp-send-rate.test.mjs",
     "test:group-lookup": "node --test apps/web/test/group-lookup-failure.test.mjs",
     "test:imap-body-search": "node --test apps/web/test/imap-body-search.test.mjs",
     "test:imap-body-store": "node --test apps/web/test/imap-body-store.test.mjs",

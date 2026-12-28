@@ -1,0 +1,8 @@
+region             = "sa-saopaulo-1"
+compartment_ocid   = "ocid1.compartment.oc1..aaaa..."
+ubuntu_image_ocid  = "ocid1.image.oc1..aaaa..." # Ubuntu 24.04 aarch64 — see README
+ssh_public_key     = "ssh-ed25519 AAAA... user@laptop"
+ssh_allowed_cidr   = "203.0.113.10/32"
+ocpus              = 2
+memory_in_gbs      = 12
+boot_volume_size_in_gbs = 100

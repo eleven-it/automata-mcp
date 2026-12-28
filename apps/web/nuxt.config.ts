@@ -234,6 +234,9 @@ export default defineNuxtConfig({
     mcpRateTokenPerMinute: '120',
     mcpRateOrgPerMinute: '600',
     mcpRateExpensivePerMinute: '30',
+    // Outbound WhatsApp sends per connection per minute (Evolution /message/*).
+    // 0 = off. See server/utils/whatsapp-send-rate.ts.
+    whatsappSendPerMinute: '20',
     // Optional Redis for state that should hold across replicas — those
     // budgets, and the short-lived caches in shared-cache.ts (chat listing,
     // history setting). Set on the hosted offering; unset, both are kept
@@ -279,7 +282,9 @@ export default defineNuxtConfig({
     // endpoint (apps/cloud/src/self-host-updates.ts). The admin's address
     // leaves this install only when they submit it there. `off` hides the
     // offer. Ignored on the hosted offering. See server/utils/onboarding.ts.
-    selfHostUpdatesUrl: 'https://billing.getautomata.app/self-host/updates',
+    // Default off: no call-home unless the operator sets a URL. Hosted offering
+    // sets this in its deployment config when update mail is desired.
+    selfHostUpdatesUrl: 'off',
     // Hosted offering only: a promotion banner for organizations on Free, as
     // `Holiday,YYYY-MM-DD,CODE,details` (end date inclusive, US Eastern). Empty
     // = no banner. See server/utils/promo.ts.
